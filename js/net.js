@@ -7,7 +7,7 @@
   const late = (p, ms = 15000) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(err('network')), ms))]);
 
   function firebaseBackend() {
-    let auth, db, room = null, mine = null, started, skew = 0;
+    let auth, db, room = null, mine = null, hall = null, hallMe = null, started, skew = 0;
     // ההתחברות של Firebase דורשת מייל. בונים כתובת פנימית מהשם, כך שלא מבקשים מייל מילדים
     const mail = n => 'u' + [...new TextEncoder().encode(n.toLowerCase())].map(b => b.toString(16).padStart(2, '0')).join('') + '@players.ariel-city.invalid';
     const map = e => { throw e.code === 'auth/email-already-in-use' ? err('taken') : /wrong-password|user-not-found|invalid-credential|invalid-login/.test(e.code || '') ? err('wrong') : /too-many/.test(e.code || '') ? err('wait') : /weak-password/.test(e.code || '') ? err('weak') : /network/.test(e.code || '') ? err('network') : (console.error(e), err('other')) };
@@ -19,7 +19,9 @@
       await new Promise(r => { const off = auth.onAuthStateChanged(() => { off(); r() }) });
     })().catch(e => { started = null; throw e }));
     // נקרא גם אחרי ניתוק רשת, כדי שהשחקן יופיע שוב
-    const announce = () => { if (room && mine) { room.child(api.user.uid).onDisconnect().remove(); room.child(api.user.uid).set(mine).catch(console.warn) } };
+    const announce = () => { if (room && mine) { room.child(api.user.uid).onDisconnect().remove(); room.child(api.user.uid).set(mine).catch(console.warn) } if (hall && hallMe) { const c = hallRef(); c.onDisconnect().remove(); c.set(hallMe).catch(console.warn) } };
+    // רשימת החברים המחוברים: כל אחד רושם כאן באיזה מקום הוא נמצא
+    const hallRef = () => db.ref('presence/_all/' + api.user.uid);
     async function profile(name) {
       const uid = auth.currentUser.uid, ref = db.ref('users/' + uid + '/name'); let n = (await late(ref.get())).val();
       if (!n) { if (!name) throw err('wrong'); const k = db.ref('names/' + name.toLowerCase()); await late(k.set(uid)).catch(() => { }); await late(ref.set(name)); n = name }
@@ -30,7 +32,7 @@
       async ready() { await late(start()); if (auth.currentUser) await profile().catch(e => { if (e.code === 'network') throw e; return auth.signOut() }); return api.user },
       async signUp(n, p) { await late(start()); await late(auth.createUserWithEmailAndPassword(mail(n), p)).catch(map); return profile(n) },
       async signIn(n, p) { await late(start()); await late(auth.signInWithEmailAndPassword(mail(n), p)).catch(map); return profile(n) },
-      async signOut() { api.leave(); await auth.signOut(); api.user = null },
+      async signOut() { api.leave(); api.hall(null); await auth.signOut(); api.user = null },
       // מצב החשבון: ok, blocked או null (ממתין). השרת אוכף את זה בכללים, כאן רק מציגים
       isAdmin() { return !!(ADMIN && api.user && api.user.name.toLowerCase() === ADMIN) },
       watchStatus(cb) { const q = db.ref('status/' + api.user.uid), f = s => cb(s.val()); q.on('value', f, () => cb('ok')); return () => q.off('value', f) },
@@ -67,6 +69,12 @@
         api.leave(); room = db.ref('presence/' + name); mine = me; announce();
         const q = room.limitToLast(40), put = s => { if (s.key !== api.user.uid) on(s.key, s.val()) };
         q.on('child_added', put); q.on('child_changed', put); q.on('child_removed', s => gone(s.key)); room.q = q;
+      },
+      hall(me, cb) {
+        if (!me) { if (!hall) return; hall.off(); hall = hallMe = null; const c = hallRef(); c.onDisconnect().cancel(); c.remove().catch(() => { }); return }
+        hallMe = me; const c = hallRef();
+        if (!hall) { hall = db.ref('presence/_all').limitToLast(60); c.onDisconnect().remove(); hall.on('value', s => cb(s.val() || {}), () => cb({})) }
+        c.set(me).catch(() => { });
       },
       move(p) { if (room) { mine.p = p; room.child(api.user.uid + '/p').set(p).catch(() => { }) } },
       leave() { if (!room) return; room.q.off(); const r = room.child(api.user.uid); r.onDisconnect().cancel(); r.remove().catch(() => { }); room = mine = null }

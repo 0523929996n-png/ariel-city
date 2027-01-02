@@ -4,7 +4,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then
 // מבקשים מהדפדפן לא למחוק את ההתקדמות כשחסר מקום
 navigator.storage?.persist?.().catch(() => {});
 // גרסה חדשה: טוענים מחדש כשהמשחק ברקע, או מציעים כפתור באמצע משחק. ההתקדמות כבר שמורה
-window.GAME_VERSION = '12';
+window.GAME_VERSION = '13';
 if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
   let fresh = false; const go = () => location.reload();
   navigator.serviceWorker.addEventListener('controllerchange', () => {
