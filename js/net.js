@@ -7,13 +7,14 @@
   const late = (p, ms = 15000) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(err('network')), ms))]);
 
   function firebaseBackend() {
-    let auth, db, room = null, mine = null, started;
+    let auth, db, room = null, mine = null, started, skew = 0;
     // ההתחברות של Firebase דורשת מייל. בונים כתובת פנימית מהשם, כך שלא מבקשים מייל מילדים
     const mail = n => 'u' + [...new TextEncoder().encode(n.toLowerCase())].map(b => b.toString(16).padStart(2, '0')).join('') + '@players.ariel-city.invalid';
     const map = e => { throw e.code === 'auth/email-already-in-use' ? err('taken') : /wrong-password|user-not-found|invalid-credential|invalid-login/.test(e.code || '') ? err('wrong') : /too-many/.test(e.code || '') ? err('wait') : /weak-password/.test(e.code || '') ? err('weak') : /network/.test(e.code || '') ? err('network') : (console.error(e), err('other')) };
     const start = () => started || (started = (async () => {
       await load(SDK + 'app-compat.js'); await Promise.all([load(SDK + 'auth-compat.js'), load(SDK + 'database-compat.js')]);
       firebase.initializeApp(cfg); auth = firebase.auth(); db = firebase.database();
+      db.ref('.info/serverTimeOffset').on('value', s => { skew = s.val() || 0 });
       db.ref('.info/connected').on('value', s => { if (s.val()) announce() });
       await new Promise(r => { const off = auth.onAuthStateChanged(() => { off(); r() }) });
     })().catch(e => { started = null; throw e }));
@@ -54,6 +55,12 @@
         if (l == null) throw err('full');
         return late(ref.set({ n: api.user.name, l, d }));
       },
+      // גישה כללית לביקורים, מסיבות, לבבות, מרוצים ומתנות. השרת מחליט מה מותר
+      now() { return Date.now() + skew },
+      put(p, v) { return late(db.ref(p).set(v)) },
+      async read(p) { return (await late(db.ref(p).get())).val() },
+      watch(p, cb) { const q = db.ref(p), f = s => cb(s.val()); q.on('value', f, () => cb(null)); return () => q.off('value', f) },
+      dropOnExit(p, on = true) { const o = db.ref(p).onDisconnect(); on ? o.remove() : o.cancel() },
       async loadSave() { const v = (await late(db.ref('users/' + api.user.uid + '/save').get())).val(); return v ? JSON.parse(v) : null },
       putSave(text) { return db.ref('users/' + api.user.uid + '/save').set(text) },
       enter(name, me, on, gone) {

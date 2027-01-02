@@ -53,3 +53,6 @@ button.go{background:var(--pink);color:#fff}
 #gateBox .wait{font-size:54px;text-align:center;animation:wait 2.4s ease-in-out infinite}@keyframes wait{50%{transform:rotate(180deg)}}@media(prefers-reduced-motion:reduce){#gateBox .wait{animation:none}}
 .pl{border-top:2px solid #2a0f3d22;padding:7px 0}.pl b{flex:1;min-width:110px;overflow-wrap:anywhere}
 #panel{z-index:4}#toast{z-index:5}
+/* בקשות שמחכות לתשובה */
+#knock{position:absolute;top:56px;left:50%;transform:translateX(-50%);z-index:6;width:min(92%,430px);background:var(--soft);border:4px solid var(--pink);border-radius:20px;padding:10px 14px;text-align:center}#knock[hidden]{display:none}#knock b{display:block;margin-bottom:8px;overflow-wrap:anywhere}#knock .row{justify-content:center}
+#emoRow{max-height:calc(100% - 150px);overflow-y:auto}@media(max-height:480px){#emoRow{bottom:10px;max-height:calc(100% - 64px)}}
