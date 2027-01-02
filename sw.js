@@ -1,5 +1,5 @@
 // עבודה בלי רשת: קבצי המשחק מהרשת קודם (כדי לקבל עדכונים), ספריות וגופנים מהמטמון קודם
-const CACHE = 'ariel-city-v5', CDN = ['www.gstatic.com', 'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
+const CACHE = 'ariel-city-v6', CDN = ['www.gstatic.com', 'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 const ok = u => { const { origin, hostname } = new URL(u); return origin === location.origin || CDN.includes(hostname) };
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', 'css/style.css', 'js/config.js', 'js/net.js', 'js/game.js', 'js/app.js', 'assets/splash.jpg', 'assets/icon-192.png', 'manifest.webmanifest'])).then(() => skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k.startsWith('ariel-city-') && k !== CACHE).map(k => caches.delete(k)))).then(() => clients.claim())));

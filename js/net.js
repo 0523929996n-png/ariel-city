@@ -1,8 +1,8 @@
 // חשבונות, שמירה בענן ושחקנים בזמן אמת. המשחק מכיר רק את Net, ולא את Firebase
 (function () {
-  const local = ['localhost', '127.0.0.1'].includes(location.hostname), cfg = window.FIREBASE_CONFIG;
+  const cfg = window.FIREBASE_CONFIG, ADMIN = window.ADMIN_NAME || '';
   const err = code => Object.assign(new Error(code), { code });
-  const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/firebase-';
+  const SDK = window.FIREBASE_SDK || 'https://www.gstatic.com/firebasejs/10.12.2/firebase-';
   const load = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => { s.remove(); no(err('network')) }; document.head.append(s) });
   const late = (p, ms = 15000) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(err('network')), ms))]);
 
@@ -30,6 +30,30 @@
       async signUp(n, p) { await late(start()); await late(auth.createUserWithEmailAndPassword(mail(n), p)).catch(map); return profile(n) },
       async signIn(n, p) { await late(start()); await late(auth.signInWithEmailAndPassword(mail(n), p)).catch(map); return profile(n) },
       async signOut() { api.leave(); await auth.signOut(); api.user = null },
+      // מצב החשבון: ok, blocked או null (ממתין). השרת אוכף את זה בכללים, כאן רק מציגים
+      isAdmin() { return !!(ADMIN && api.user && api.user.name.toLowerCase() === ADMIN) },
+      watchStatus(cb) { const q = db.ref('status/' + api.user.uid), f = s => cb(s.val()); q.on('value', f, () => cb('ok')); return () => q.off('value', f) },
+      watchPlayers(cb, fail) {
+        let names = null, st = null; const go = () => names && st && cb(Object.entries(names).map(([name, uid]) => ({ name, uid, st: st[uid] || null })));
+        db.ref('names').on('value', s => { names = s.val() || {}; go() }, fail); db.ref('status').on('value', s => { st = s.val() || {}; go() }, fail);
+      },
+      async setStatus(uid, v) {
+        await late(db.ref('status/' + uid).set(v));
+        if (v !== 'blocked') return;
+        // מוציאים מיד מכל החדרים ומפנים את המגרש
+        const h = (await late(db.ref('houses/' + uid).get())).val(); await late(db.ref('houses/' + uid).remove()); if (h) await late(db.ref('lots/' + h.l).remove());
+      },
+      // שכונה: לכל שחקן מגרש אחד. השרת לא נותן לקחת מגרש תפוס
+      watchHouses(cb) { const q = db.ref('houses'), f = s => cb(s.val() || {}); q.on('value', f, () => cb(null)); return () => q.off('value', f) },
+      async putHouse(d, max) {
+        const uid = api.user.uid, ref = db.ref('houses/' + uid), old = (await late(ref.get())).val();
+        if (old) return late(ref.child('d').set(d));
+        const taken = (await late(db.ref('lots').get())).val() || {};
+        let l = Object.keys(taken).find(k => taken[k] === uid);
+        for (let i = 0; l == null && i < max; i++) if (!taken[i]) await late(db.ref('lots/' + i).set(uid)).then(() => l = String(i), e => { if (e.code === 'network') throw e });
+        if (l == null) throw err('full');
+        return late(ref.set({ n: api.user.name, l, d }));
+      },
       async loadSave() { const v = (await late(db.ref('users/' + api.user.uid + '/save').get())).val(); return v ? JSON.parse(v) : null },
       putSave(text) { return db.ref('users/' + api.user.uid + '/save').set(text) },
       enter(name, me, on, gone) {
@@ -43,28 +67,5 @@
     return api;
   }
 
-  // מצב בדיקה ב־localhost בלבד: חשבונות בדפדפן הזה, ושחקנים בין לשוניות
-  function testBackend() {
-    const read = () => JSON.parse(localStorage.getItem('ac-test-users') || '{}'), write = u => localStorage.setItem('ac-test-users', JSON.stringify(u));
-    const hash = async p => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ariel' + p)))].map(b => b.toString(16)).join('');
-    const ch = new BroadcastChannel('ac-test'); let room = null, mine = null, cb = null;
-    const say = (t, x) => ch.postMessage({ t, room, uid: api.user && api.user.uid, ...x });
-    ch.onmessage = ({ data: m }) => { if (!room || m.room !== room || m.uid === api.user.uid) return; if (m.t === 'hi') say('set', { d: mine }); if (m.t === 'set' || m.t === 'hi') cb.on(m.uid, m.d); if (m.t === 'bye') cb.gone(m.uid) };
-    addEventListener('pagehide', () => api.leave());
-    const use = u => { sessionStorage.setItem('ac-test-me', u.uid); return api.user = { uid: u.uid, name: u.name } };
-    const api = {
-      user: null,
-      async ready() { const u = Object.values(read()).find(x => x.uid === sessionStorage.getItem('ac-test-me')); return u ? use(u) : null },
-      async signUp(n, p) { const all = read(), k = n.toLowerCase(); if (all[k]) throw err('taken'); all[k] = { uid: 't' + Date.now(), name: n, pass: await hash(p) }; write(all); return use(all[k]) },
-      async signIn(n, p) { const u = read()[n.toLowerCase()]; if (!u || u.pass !== await hash(p)) throw err('wrong'); return use(u) },
-      async signOut() { api.leave(); sessionStorage.removeItem('ac-test-me'); api.user = null },
-      async loadSave() { const u = read()[api.user.name.toLowerCase()]; return u && u.save ? JSON.parse(u.save) : null },
-      async putSave(text) { const all = read(); all[api.user.name.toLowerCase()].save = text; write(all) },
-      enter(name, me, on, gone) { api.leave(); room = name; mine = me; cb = { on, gone }; say('hi', { d: mine }) },
-      move(p) { if (room) { mine.p = p; say('set', { d: mine }) } },
-      leave() { if (room) { say('bye'); room = mine = cb = null } }
-    };
-    return api;
-  }
-  window.Net = cfg ? firebaseBackend() : local ? testBackend() : null;
+  window.Net = cfg ? firebaseBackend() : null;
 })();

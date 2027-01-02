@@ -9,3 +9,5 @@ window.FIREBASE_CONFIG = {
   messagingSenderId: '21879895834',
   appId: '1:21879895834:web:b72e4d580e759b5c4c9ea3'
 };
+// שם המשתמש של המנהל. השרת בודק את זה בעצמו לפי הכללים, שינוי כאן לא נותן הרשאות
+window.ADMIN_NAME = 'nati';
